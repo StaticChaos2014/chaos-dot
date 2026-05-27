@@ -1,0 +1,1024 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Electric Mall After Midnight</title>
+
+<script src="https://unpkg.com/tone"></script>
+
+<style>
+
+body{
+    margin:0;
+    overflow:hidden;
+    background:black;
+    font-family:Arial;
+}
+
+canvas{
+    display:block;
+    background:#111;
+}
+
+#menu{
+    position:absolute;
+    top:50%;
+    left:50%;
+    transform:translate(-50%,-50%);
+    background:#111;
+    border:3px solid #66ccff;
+    padding:25px;
+    text-align:center;
+    color:white;
+    z-index:10;
+    box-shadow:0 0 20px #66ccff;
+}
+
+#ui{
+    position:absolute;
+    top:10px;
+    left:10px;
+    color:white;
+    font-size:22px;
+    z-index:10;
+}
+
+#gameOver{
+    position:absolute;
+    top:50%;
+    left:50%;
+    transform:translate(-50%,-50%);
+    font-size:60px;
+    color:red;
+    display:none;
+    text-align:center;
+    z-index:20;
+}
+
+button,select{
+    padding:10px;
+    font-size:20px;
+    margin:5px;
+    background:#111;
+    color:#66ccff;
+    border:2px solid #66ccff;
+}
+
+</style>
+</head>
+
+<body>
+
+<div id="menu">
+
+<h1>⚡ ELECTRIC MALL AFTER MIDNIGHT ⚡</h1>
+
+<h3>Shirt Color</h3>
+
+<select id="shirtColor">
+<option value="red">Red</option>
+<option value="yellow">Yellow</option>
+<option value="orange">Orange</option>
+<option value="green">Green</option>
+<option value="blue">Blue</option>
+<option value="purple">Purple</option>
+<option value="pink">Pink</option>
+<option value="grey">Grey</option>
+</select>
+
+<h3>Skin Tone</h3>
+
+<select id="skinTone">
+<option value="#8d5524">Brown</option>
+<option value="#c68642">Tan</option>
+<option value="#f1c27d">Light</option>
+</select>
+
+<h3>Difficulty</h3>
+
+<select id="difficulty">
+<option value="easy">Easy</option>
+<option value="normal">Normal</option>
+<option value="hard">Hard</option>
+</select>
+
+<br><br>
+
+<button onclick="startGame()">
+ENTER THE MALL
+</button>
+
+</div>
+
+<div id="ui">
+
+❤️ Health:
+<span id="health">100</span>
+
+<br>
+
+🧟 Zombies:
+<span id="count">0</span>
+
+<br>
+
+🌊 Wave:
+<span id="wave">1</span>
+
+</div>
+
+<div id="gameOver">
+
+💀 GAME OVER 💀
+
+<br><br>
+
+<button onclick="location.reload()">
+RESTART
+</button>
+
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+
+// ===== CANVAS =====
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+canvas.width = innerWidth;
+canvas.height = innerHeight;
+
+// ===== MAP =====
+
+const mapSize = 2000;
+
+// ===== GAME =====
+
+let gameStarted = false;
+let wave = 1;
+let darkness = 0.45;
+
+// ===== COLORS =====
+
+const shirtColors = {
+
+    red:"#ff4444",
+    yellow:"#ffee33",
+    orange:"#ff9933",
+    green:"#33ff66",
+    blue:"#3399ff",
+    purple:"#aa55ff",
+    pink:"#ff66cc",
+    grey:"#999999"
+
+};
+
+// ===== DIFFICULTY =====
+
+const difficulties = {
+
+    easy:{start:3,add:1},
+    normal:{start:6,add:2},
+    hard:{start:10,add:5}
+
+};
+
+let difficulty = "normal";
+
+// ===== PLAYER =====
+
+const player = {
+
+    x:0,
+    y:0,
+    size:28,
+    speed:5,
+    health:100,
+    shirt:"red",
+    skin:"#c68642"
+
+};
+
+// ===== ARRAYS =====
+
+const zombies = [];
+const bullets = [];
+const medkits = [];
+
+// ===== INPUT =====
+
+const keys = {};
+
+addEventListener("keydown", e => {
+    keys[e.key.toLowerCase()] = true;
+});
+
+addEventListener("keyup", e => {
+    keys[e.key.toLowerCase()] = false;
+});
+
+// ===== MOUSE =====
+
+const mouse = {
+
+    x:0,
+    y:0
+
+};
+
+addEventListener("mousemove", e => {
+
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+
+});
+
+// ===== SHOOT =====
+
+addEventListener("click", () => {
+
+    if(!gameStarted) return;
+
+    const angle = Math.atan2(
+
+        mouse.y - canvas.height/2,
+        mouse.x - canvas.width/2
+
+    );
+
+    bullets.push({
+
+        x:player.x,
+        y:player.y,
+        dx:Math.cos(angle)*12,
+        dy:Math.sin(angle)*12,
+        size:5
+
+    });
+
+});
+
+// ===== START GAME =====
+
+async function startGame(){
+
+    gameStarted = true;
+
+    document.getElementById("menu").style.display = "none";
+
+    player.shirt =
+        document.getElementById("shirtColor").value;
+
+    player.skin =
+        document.getElementById("skinTone").value;
+
+    difficulty =
+        document.getElementById("difficulty").value;
+
+    spawnWave();
+    spawnMedkit();
+
+    await Tone.start();
+
+    Tone.Transport.start();
+
+}
+
+// ===== SPAWN WAVE =====
+
+function spawnWave(){
+
+    const settings = difficulties[difficulty];
+
+    const amount =
+        settings.start + ((wave-1)*settings.add);
+
+    for(let i=0;i<amount;i++){
+
+        zombies.push({
+
+            x:(Math.random()*mapSize)-(mapSize/2),
+            y:(Math.random()*mapSize)-(mapSize/2),
+            size:30,
+            speed:1 + Math.random()*1.5,
+            health:2
+
+        });
+
+    }
+
+    document.getElementById("count").innerHTML =
+        zombies.length;
+
+    document.getElementById("wave").innerHTML =
+        wave;
+
+}
+
+// ===== MEDKITS =====
+
+function spawnMedkit(){
+
+    if(Math.random() < 0.25){
+
+        medkits.push({
+
+            x:(Math.random()*mapSize)-(mapSize/2),
+            y:(Math.random()*mapSize)-(mapSize/2),
+            size:18
+
+        });
+
+    }
+
+}
+
+// ===== MUSIC =====
+
+Tone.Destination.volume.value = -16;
+
+const reverb = new Tone.Reverb({
+
+    decay:8,
+    wet:0.35
+
+}).toDestination();
+
+const delay = new Tone.FeedbackDelay({
+
+    delayTime:"8n",
+    feedback:0.25,
+    wet:0.25
+
+}).connect(reverb);
+
+const chorus = new Tone.Chorus({
+
+    frequency:1.5,
+    delayTime:2.5,
+    depth:0.5
+
+}).start().connect(delay);
+
+const pad = new Tone.PolySynth(
+    Tone.Synth,
+{
+    oscillator:{
+        type:"fatsawtooth"
+    },
+
+    envelope:{
+        attack:2,
+        decay:1,
+        sustain:0.5,
+        release:4
+    }
+
+}).connect(chorus);
+
+const bass = new Tone.MonoSynth({
+
+    oscillator:{
+        type:"fmsquare"
+    },
+
+    filter:{
+        Q:2,
+        type:"lowpass",
+        rolloff:-24
+    },
+
+    envelope:{
+        attack:0.05,
+        decay:0.3,
+        sustain:0.4,
+        release:1.5
+    }
+
+}).connect(reverb);
+
+const lead = new Tone.Synth({
+
+    oscillator:{
+        type:"pulse"
+    },
+
+    envelope:{
+        attack:0.01,
+        decay:0.2,
+        sustain:0.1,
+        release:1.5
+    }
+
+}).connect(delay);
+
+const kick = new Tone.MembraneSynth({
+
+    pitchDecay:0.05,
+    octaves:4
+
+}).toDestination();
+
+kick.volume.value = -10;
+
+const noise = new Tone.NoiseSynth({
+
+    noise:{
+        type:"white"
+    },
+
+    envelope:{
+        attack:0.001,
+        decay:0.05,
+        sustain:0
+    }
+
+}).connect(reverb);
+
+noise.volume.value = -24;
+
+Tone.Transport.bpm.value = 82;
+
+// PAD LOOP
+
+new Tone.Loop((time)=>{
+
+    pad.triggerAttackRelease(
+        ["C3","D#3","G3"],
+        "2n",
+        time
+    );
+
+    pad.triggerAttackRelease(
+        ["A#2","D3","F3"],
+        "2n",
+        time+2
+    );
+
+},"4m").start(0);
+
+// BASS LOOP
+
+new Tone.Sequence((time,note)=>{
+
+    bass.triggerAttackRelease(
+        note,
+        "4n",
+        time
+    );
+
+},[
+    "C2",
+    "C2",
+    "A#1",
+    "G1",
+    "C2",
+    "D#2",
+    "A#1",
+    "G1"
+],"4n").start(0);
+
+// LEAD LOOP
+
+new Tone.Sequence((time,note)=>{
+
+    if(note){
+
+        lead.triggerAttackRelease(
+            note,
+            "8n",
+            time
+        );
+
+    }
+
+},[
+    "G4",
+    null,
+    "D#4",
+    null,
+    "A#4",
+    null,
+    "F4",
+    null,
+    "D#5",
+    null,
+    "C5",
+    null,
+    "A#4",
+    "G4",
+    null,
+    null
+],"8n").start(0);
+
+// KICK LOOP
+
+new Tone.Loop((time)=>{
+
+    kick.triggerAttackRelease(
+        "C1",
+        "8n",
+        time
+    );
+
+},"2n").start(0);
+
+// GLITCHES
+
+setInterval(()=>{
+
+    if(Math.random() > 0.75){
+
+        noise.triggerAttackRelease("32n");
+
+    }
+
+},1800);
+
+// ===== LIGHT FLICKER =====
+
+setInterval(()=>{
+
+    darkness = Math.random()*0.6;
+
+},200);
+
+// ===== MIDNIGHT MODE =====
+
+setInterval(()=>{
+
+    zombies.forEach(z=>{
+
+        z.speed += 2;
+
+    });
+
+    darkness = 0.9;
+
+    setTimeout(()=>{
+
+        zombies.forEach(z=>{
+
+            z.speed -= 2;
+
+        });
+
+        darkness = 0.45;
+
+    },10000);
+
+},30000);
+
+// ===== UPDATE =====
+
+function update(){
+
+    if(!gameStarted) return;
+
+    // movement
+    if(keys["w"]) player.y -= player.speed;
+    if(keys["s"]) player.y += player.speed;
+    if(keys["a"]) player.x -= player.speed;
+    if(keys["d"]) player.x += player.speed;
+
+    // borders
+    player.x = Math.max(
+        -980,
+        Math.min(980, player.x)
+    );
+
+    player.y = Math.max(
+        -980,
+        Math.min(980, player.y)
+    );
+
+    // bullets
+    bullets.forEach((b,index)=>{
+
+        b.x += b.dx;
+        b.y += b.dy;
+
+        if(
+            b.x < -1000 ||
+            b.x > 1000 ||
+            b.y < -1000 ||
+            b.y > 1000
+        ){
+
+            bullets.splice(index,1);
+
+        }
+
+    });
+
+    // zombies
+    zombies.forEach((z,zIndex)=>{
+
+        const dx = player.x-z.x;
+        const dy = player.y-z.y;
+
+        const dist = Math.hypot(dx,dy);
+
+        z.x += (dx/dist)*z.speed;
+        z.y += (dy/dist)*z.speed;
+
+        // attack
+        if(dist < player.size + z.size){
+
+            player.health -= 0.2;
+
+            document.getElementById("health")
+            .innerHTML =
+            Math.floor(player.health);
+
+            if(player.health <= 0){
+
+                document.getElementById("gameOver")
+                .style.display = "block";
+
+            }
+
+        }
+
+        // bullet collision
+        bullets.forEach((b,bIndex)=>{
+
+            const hit =
+                Math.hypot(
+                    b.x-z.x,
+                    b.y-z.y
+                );
+
+            if(hit < z.size){
+
+                z.health--;
+
+                bullets.splice(bIndex,1);
+
+                if(z.health <= 0){
+
+                    zombies.splice(zIndex,1);
+
+                    document.getElementById("count")
+                    .innerHTML = zombies.length;
+
+                    if(zombies.length <= 0){
+
+                        wave++;
+
+                        spawnWave();
+                        spawnMedkit();
+
+                    }
+
+                }
+
+            }
+
+        });
+
+    });
+
+}
+
+// ===== DRAW =====
+
+function draw(){
+
+    ctx.clearRect(
+        0,
+        0,
+        canvas.width,
+        canvas.height
+    );
+
+    // camera
+    ctx.save();
+
+    ctx.translate(
+
+        canvas.width/2 - player.x,
+        canvas.height/2 - player.y
+
+    );
+
+    // floor
+    ctx.fillStyle = "#222";
+
+    ctx.fillRect(
+
+        -mapSize/2,
+        -mapSize/2,
+        mapSize,
+        mapSize
+
+    );
+
+    // tiles
+    ctx.strokeStyle = "#2a2a2a";
+
+    for(let x=-1000;x<1000;x+=80){
+
+        ctx.beginPath();
+        ctx.moveTo(x,-1000);
+        ctx.lineTo(x,1000);
+        ctx.stroke();
+
+    }
+
+    for(let y=-1000;y<1000;y+=80){
+
+        ctx.beginPath();
+        ctx.moveTo(-1000,y);
+        ctx.lineTo(1000,y);
+        ctx.stroke();
+
+    }
+
+    // border
+    ctx.strokeStyle = "white";
+    ctx.lineWidth = 20;
+
+    ctx.strokeRect(
+        -1000,
+        -1000,
+        2000,
+        2000
+    );
+
+    // ===== PLAYER =====
+
+    ctx.shadowColor = "white";
+    ctx.shadowBlur = 20;
+
+    // blue side
+    ctx.fillStyle = "#003cff";
+
+    ctx.beginPath();
+
+    ctx.arc(
+        player.x,
+        player.y,
+        player.size,
+        Math.PI/2,
+        Math.PI*1.5
+    );
+
+    ctx.fill();
+
+    // skin side
+    ctx.fillStyle = player.skin;
+
+    ctx.beginPath();
+
+    ctx.arc(
+        player.x,
+        player.y,
+        player.size,
+        -Math.PI/2,
+        Math.PI/2
+    );
+
+    ctx.fill();
+
+    // outline
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = "white";
+
+    ctx.beginPath();
+
+    ctx.arc(
+        player.x,
+        player.y,
+        player.size,
+        0,
+        Math.PI*2
+    );
+
+    ctx.stroke();
+
+    // eyes
+    ctx.fillStyle = "black";
+
+    ctx.beginPath();
+    ctx.arc(
+        player.x+7,
+        player.y-6,
+        3,
+        0,
+        Math.PI*2
+    );
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(
+        player.x+7,
+        player.y+6,
+        3,
+        0,
+        Math.PI*2
+    );
+    ctx.fill();
+
+    // shirt
+    ctx.fillStyle =
+        shirtColors[player.shirt];
+
+    ctx.fillRect(
+        player.x-14,
+        player.y+18,
+        28,
+        10
+    );
+
+    ctx.shadowBlur = 0;
+
+    // ===== BULLETS =====
+
+    ctx.fillStyle = "yellow";
+
+    bullets.forEach(b=>{
+
+        ctx.beginPath();
+        ctx.arc(
+            b.x,
+            b.y,
+            b.size,
+            0,
+            Math.PI*2
+        );
+        ctx.fill();
+
+    });
+
+    // ===== MEDKITS =====
+
+    medkits.forEach((m,index)=>{
+
+        ctx.fillStyle = "white";
+
+        ctx.fillRect(
+            m.x-10,
+            m.y-10,
+            20,
+            20
+        );
+
+        ctx.fillStyle = "red";
+
+        ctx.fillRect(
+            m.x-3,
+            m.y-8,
+            6,
+            16
+        );
+
+        ctx.fillRect(
+            m.x-8,
+            m.y-3,
+            16,
+            6
+        );
+
+        const dist =
+            Math.hypot(
+                player.x-m.x,
+                player.y-m.y
+            );
+
+        if(dist < 30){
+
+            player.health = 100;
+
+            document.getElementById("health")
+            .innerHTML = 100;
+
+            medkits.splice(index,1);
+
+        }
+
+    });
+
+    // ===== ZOMBIES =====
+
+    zombies.forEach(z=>{
+
+        ctx.fillStyle = "lime";
+
+        ctx.beginPath();
+
+        ctx.arc(
+            z.x,
+            z.y,
+            z.size,
+            0,
+            Math.PI*2
+        );
+
+        ctx.fill();
+
+        ctx.fillStyle = "red";
+
+        ctx.beginPath();
+        ctx.arc(
+            z.x-7,
+            z.y-5,
+            3,
+            0,
+            Math.PI*2
+        );
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(
+            z.x+7,
+            z.y-5,
+            3,
+            0,
+            Math.PI*2
+        );
+        ctx.fill();
+
+    });
+
+    // darkness
+    ctx.fillStyle =
+        `rgba(0,0,0,${darkness})`;
+
+    ctx.fillRect(
+        player.x-canvas.width,
+        player.y-canvas.height,
+        canvas.width*2,
+        canvas.height*2
+    );
+
+    // flashlight
+    ctx.save();
+
+    ctx.globalCompositeOperation =
+        "destination-out";
+
+    const light =
+        ctx.createRadialGradient(
+
+            player.x,
+            player.y,
+            20,
+
+            player.x,
+            player.y,
+            220
+
+        );
+
+    light.addColorStop(
+        0,
+        "rgba(0,0,0,1)"
+    );
+
+    light.addColorStop(
+        1,
+        "rgba(0,0,0,0)"
+    );
+
+    ctx.fillStyle = light;
+
+    ctx.beginPath();
+
+    ctx.arc(
+        player.x,
+        player.y,
+        220,
+        0,
+        Math.PI*2
+    );
+
+    ctx.fill();
+
+    ctx.restore();
+    ctx.restore();
+
+}
+
+// ===== LOOP =====
+
+function loop(){
+
+    update();
+    draw();
+
+    requestAnimationFrame(loop);
+
+}
+
+loop();
+
+</script>
+</body>
+</html>
